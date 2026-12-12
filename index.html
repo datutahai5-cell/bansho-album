@@ -16,6 +16,10 @@
   main { padding: 14px 14px 90px; max-width: 1100px; margin: 0 auto; }
   .card { background: #fff; border-radius: 16px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
   .card h2 { font-size: 16px; margin: 0 0 12px; }
+  .search-card { padding: 10px 12px; }
+  .search-card input[type="text"], .search-card input[type="date"] { padding: 8px 10px; font-size: 15px; }
+  .search-card .sub-btn { padding: 8px 12px; font-size: 14px; flex: none; }
+  .search-card .chip { padding: 5px 12px; font-size: 14px; }
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   label.small { font-size: 13px; color: #5a6a60; }
   input[type="date"], input[type="text"], textarea { font-size: 16px; padding: 10px 12px; border: 1.5px solid #cfd8d1; border-radius: 10px; background: #fff; }
@@ -89,20 +93,23 @@
     <button class="sub-btn" id="flushBtn" style="margin-top:12px">今すぐ送信を試す</button>
   </section>
 
-  <section class="card">
-    <h2>検索</h2>
-    <input type="text" id="searchWord" placeholder="キーワード（教科・単元名・日付）" style="width:100%">
-    <div class="row" style="margin-top:12px">
-      <label class="small">期間</label>
-      <input type="date" id="searchFrom">
-      <span>〜</span>
-      <input type="date" id="searchTo">
+  <section class="card search-card">
+    <div class="row" style="flex-wrap:nowrap">
+      <input type="text" id="searchWord" placeholder="検索（教科・単元名・日付）" style="flex:1; min-width:0">
+      <button class="sub-btn" id="searchToggle">期間</button>
       <button class="sub-btn" id="searchClear">クリア</button>
     </div>
-    <div class="row" style="margin-top:10px; gap:6px">
-      <button class="chip" data-range="week">今週</button>
-      <button class="chip" data-range="month">今月</button>
-      <button class="chip" data-range="term">今学期</button>
+    <div id="searchRange" style="display:none">
+      <div class="row" style="margin-top:10px">
+        <input type="date" id="searchFrom">
+        <span>〜</span>
+        <input type="date" id="searchTo">
+      </div>
+      <div class="row" style="margin-top:8px; gap:6px">
+        <button class="chip" data-range="week">今週</button>
+        <button class="chip" data-range="month">今月</button>
+        <button class="chip" data-range="term">今学期</button>
+      </div>
     </div>
   </section>
 
@@ -548,6 +555,10 @@ $('cameraInput').addEventListener('change', e => {
 ['searchWord', 'searchFrom', 'searchTo'].forEach(id => {
   $(id).addEventListener('input', renderList);
   $(id).addEventListener('change', renderList);
+});
+$('searchToggle').addEventListener('click', () => {
+  const el = $('searchRange');
+  el.style.display = el.style.display === 'none' ? 'block' : 'none';
 });
 $('searchClear').addEventListener('click', () => {
   $('searchWord').value = '';
