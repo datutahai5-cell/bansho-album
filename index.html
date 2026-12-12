@@ -20,6 +20,20 @@
   .search-card input[type="text"], .search-card input[type="date"] { padding: 8px 10px; font-size: 15px; }
   .search-card .sub-btn { padding: 8px 12px; font-size: 14px; flex: none; }
   .search-card .chip { padding: 5px 12px; font-size: 14px; }
+  .view-toggle { display: flex; gap: 8px; margin: 4px 0 12px; }
+  .view-toggle .chip { flex: 1; text-align: center; }
+  .cal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .cal-title { flex: 1; text-align: center; font-size: 19px; font-weight: 700; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .cal-wd { text-align: center; font-size: 13px; color: #5a6a60; padding: 4px 0; font-weight: 700; }
+  .cal-wd.sun { color: #c0392b; } .cal-wd.sat { color: #2471a3; }
+  .cal-day { position: relative; aspect-ratio: 1; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  .cal-day.empty-day { background: transparent; box-shadow: none; }
+  .cal-day img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cal-day .dnum { position: absolute; top: 4px; left: 7px; font-size: 14px; font-weight: 700; color: #26302a; text-shadow: 0 0 4px #fff, 0 0 4px #fff; z-index: 2; }
+  .cal-day .cnt { position: absolute; right: 5px; bottom: 5px; background: #e8873a; color: #fff; border-radius: 999px; min-width: 24px; height: 24px; line-height: 24px; text-align: center; font-size: 13px; font-weight: 700; padding: 0 6px; z-index: 2; }
+  .cal-day.has { cursor: pointer; }
+  .cal-day.today { outline: 2.5px solid #2e5e4e; outline-offset: -2.5px; }
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   label.small { font-size: 13px; color: #5a6a60; }
   input[type="date"], input[type="text"], textarea { font-size: 16px; padding: 10px 12px; border: 1.5px solid #cfd8d1; border-radius: 10px; background: #fff; }
@@ -115,7 +129,19 @@
 
   <section>
     <div class="filters" id="filterChips"></div>
+    <div class="view-toggle">
+      <button class="chip on" id="viewListBtn">一覧</button>
+      <button class="chip" id="viewCalBtn">カレンダー</button>
+    </div>
     <div id="listArea"><div class="empty">読み込み中…</div></div>
+    <div id="calArea" style="display:none">
+      <div class="cal-head">
+        <button class="sub-btn" id="calPrev">◀ 前の月</button>
+        <div class="cal-title" id="calTitle"></div>
+        <button class="sub-btn" id="calNext">次の月 ▶</button>
+      </div>
+      <div class="cal-grid" id="calGrid"></div>
+    </div>
   </section>
 </main>
 
@@ -163,6 +189,8 @@ let selectedSubject = '';
 let selectedPeriod = '';
 let selectedUnit = '';
 let lookupCache = {};
+let viewMode = 'list';
+let calMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
 const PERIODS = ['1','2','3','4','5','6'];
 let filterSubject = 'すべて';
 let current = null;
@@ -437,17 +465,69 @@ function renderFilterChips() {
   });
 }
 
-function renderList() {
-  renderFilterChips();
-  const area = $('listArea');
+function filteredRecords(ignoreRange) {
   const word = ($('searchWord').value || '').trim();
-  const from = $('searchFrom').value;
-  const to = $('searchTo').value;
-  const list = records
+  const from = ignoreRange ? '' : $('searchFrom').value;
+  const to = ignoreRange ? '' : $('searchTo').value;
+  return records
     .filter(r => filterSubject === 'すべて' || r.subject === filterSubject)
     .filter(r => !from || r.date >= from)
     .filter(r => !to || r.date <= to)
-    .filter(r => !word || (r.subject + ' ' + (r.unit || '') + ' ' + r.date + ' ' + (r.period ? r.period + '時間目' : '')).includes(word))
+    .filter(r => !word || (r.subject + ' ' + (r.unit || '') + ' ' + r.date + ' ' + (r.period ? r.period + '時間目' : '')).includes(word));
+}
+
+function renderCalendar() {
+  const y = calMonth.getFullYear(), m = calMonth.getMonth();
+  $('calTitle').textContent = y + '年' + (m + 1) + '月';
+  const byDate = {};
+  filteredRecords(true).forEach(r => {
+    if (!byDate[r.date]) byDate[r.date] = [];
+    byDate[r.date].push(r);
+  });
+  const p = n => String(n).padStart(2, '0');
+  const firstDow = (new Date(y, m, 1).getDay() + 6) % 7; // 月曜始まり
+  const lastDate = new Date(y, m + 1, 0).getDate();
+  const today = todayStr();
+  let html = ['月','火','水','木','金','土','日'].map((w, i) =>
+    '<div class="cal-wd' + (i === 5 ? ' sat' : i === 6 ? ' sun' : '') + '">' + w + '</div>').join('');
+  for (let i = 0; i < firstDow; i++) html += '<div class="cal-day empty-day"></div>';
+  for (let d = 1; d <= lastDate; d++) {
+    const ds = y + '-' + p(m + 1) + '-' + p(d);
+    const items = byDate[ds] || [];
+    html += '<div class="cal-day' + (items.length ? ' has' : '') + (ds === today ? ' today' : '') + '"' +
+      (items.length ? ' data-date="' + ds + '"' : '') + '>' +
+      '<span class="dnum">' + d + '</span>' +
+      (items.length ? '<img data-file="' + esc(items[0].fileId) + '" alt="">' : '') +
+      (items.length > 1 ? '<span class="cnt">' + items.length + '</span>' : '') +
+      '</div>';
+  }
+  $('calGrid').innerHTML = html;
+  $('calGrid').querySelectorAll('img[data-file]').forEach(img => loadThumb(img));
+  $('calGrid').querySelectorAll('.cal-day.has').forEach(el => {
+    el.addEventListener('click', () => {
+      $('searchFrom').value = el.dataset.date;
+      $('searchTo').value = el.dataset.date;
+      $('searchRange').style.display = 'block';
+      setViewMode('list');
+      renderList();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
+}
+
+function setViewMode(mode) {
+  viewMode = mode;
+  $('viewListBtn').classList.toggle('on', mode === 'list');
+  $('viewCalBtn').classList.toggle('on', mode === 'cal');
+  $('listArea').style.display = mode === 'list' ? 'block' : 'none';
+  $('calArea').style.display = mode === 'cal' ? 'block' : 'none';
+  if (mode === 'cal') renderCalendar();
+}
+
+function renderList() {
+  renderFilterChips();
+  const area = $('listArea');
+  const list = filteredRecords(false)
     .slice()
     .sort((a, b) => (b.date + b.createdAt) < (a.date + a.createdAt) ? -1 : 1);
   if (!list.length) {
@@ -478,6 +558,7 @@ function renderList() {
     el.addEventListener('click', () => openViewer(el.dataset.id));
   });
   area.querySelectorAll('img.thumb').forEach(img => loadThumb(img));
+  if (viewMode === 'cal') renderCalendar();
 }
 
 function formatDate(ds) {
@@ -588,6 +669,10 @@ document.querySelectorAll('[data-range]').forEach(el => {
     renderList();
   });
 });
+$('viewListBtn').addEventListener('click', () => setViewMode('list'));
+$('viewCalBtn').addEventListener('click', () => setViewMode('cal'));
+$('calPrev').addEventListener('click', () => { calMonth.setMonth(calMonth.getMonth() - 1); renderCalendar(); });
+$('calNext').addEventListener('click', () => { calMonth.setMonth(calMonth.getMonth() + 1); renderCalendar(); });
 $('shootDate').addEventListener('change', () => { selectedSubject = ''; selectedUnit = ''; renderSubjectChips(); renderCandidates(); });
 $('reloadBtn').addEventListener('click', () => { loadRecords(); flushQueue(false); fetchLookup(todayStr()); });
 $('flushBtn').addEventListener('click', () => flushQueue(true));
