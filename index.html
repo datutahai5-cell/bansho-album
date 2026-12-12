@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="板書アルバム">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>板書アルバム</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; background: #f4f6f3; color: #26302a; }
+  header { position: sticky; top: 0; z-index: 10; background: #2e5e4e; color: #fff; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; display: flex; align-items: center; gap: 10px; }
+  header h1 { font-size: 20px; margin: 0; flex: 1; }
+  header button { background: rgba(255,255,255,.18); color: #fff; border: none; border-radius: 10px; padding: 8px 14px; font-size: 15px; }
+  main { padding: 14px 14px 90px; max-width: 1100px; margin: 0 auto; }
+  .card { background: #fff; border-radius: 16px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+  .card h2 { font-size: 16px; margin: 0 0 12px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  label.small { font-size: 13px; color: #5a6a60; }
+  input[type="date"], input[type="text"], textarea { font-size: 16px; padding: 10px 12px; border: 1.5px solid #cfd8d1; border-radius: 10px; background: #fff; }
+  textarea { width: 100%; min-height: 64px; resize: vertical; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { border: 1.5px solid #cfd8d1; background: #fff; border-radius: 999px; padding: 9px 16px; font-size: 16px; cursor: pointer; }
+  .chip.on { background: #2e5e4e; color: #fff; border-color: #2e5e4e; font-weight: 700; }
+  .big-btn { display: block; width: 100%; background: #e8873a; color: #fff; border: none; border-radius: 16px; padding: 20px; font-size: 22px; font-weight: 700; cursor: pointer; margin-top: 14px; }
+  .big-btn:disabled { background: #c9c9c9; }
+  .sub-btn { background: #eef3ef; color: #2e5e4e; border: none; border-radius: 12px; padding: 12px 18px; font-size: 16px; font-weight: 600; cursor: pointer; }
+  .danger-btn { background: #fdecea; color: #b3261e; border: none; border-radius: 12px; padding: 12px 18px; font-size: 16px; font-weight: 600; cursor: pointer; }
+  .filters { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
+  .filters .chip { flex: none; padding: 7px 14px; font-size: 15px; }
+  .date-head { font-size: 17px; font-weight: 700; margin: 20px 2px 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .photo { background: #fff; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.08); cursor: pointer; }
+  .photo .thumb { width: 100%; aspect-ratio: 4/3; object-fit: cover; display: block; background: #dde5de; }
+  .photo .meta { padding: 10px 12px; }
+  .photo .subj { display: inline-block; background: #2e5e4e; color: #fff; border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 700; }
+  .photo .unit { font-size: 14px; margin-left: 6px; }
+  .photo .memo { font-size: 14px; color: #4c5a50; margin-top: 6px; white-space: pre-wrap; word-break: break-word; }
+  .empty { text-align: center; color: #7a8a7e; padding: 40px 0; font-size: 16px; }
+  #viewer { position: fixed; inset: 0; background: rgba(20,26,22,.96); z-index: 50; display: none; flex-direction: column; }
+  #viewer.open { display: flex; }
+  #viewer .v-head { color: #fff; padding: calc(12px + env(safe-area-inset-top)) 16px 8px; display: flex; align-items: center; gap: 10px; }
+  #viewer .v-title { flex: 1; font-size: 17px; font-weight: 700; }
+  #viewer .v-head button { background: rgba(255,255,255,.18); color: #fff; border: none; border-radius: 10px; padding: 8px 14px; font-size: 15px; }
+  #viewer .v-imgwrap { flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 8px; }
+  #viewer img { max-width: 100%; max-height: 100%; border-radius: 8px; }
+  #viewer .v-foot { background: #fff; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); }
+  #toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: #26302a; color: #fff; padding: 12px 22px; border-radius: 999px; font-size: 16px; z-index: 60; display: none; max-width: 90vw; text-align: center; }
+  .setup-note { font-size: 14px; color: #5a6a60; line-height: 1.7; }
+  .setup-note input { width: 100%; margin: 6px 0 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📷 板書アルバム</h1>
+  <button id="reloadBtn">↻ 更新</button>
+  <button id="setupBtn">設定</button>
+</header>
+<main>
+  <section class="card" id="setupCard" style="display:none">
+    <h2>接続設定</h2>
+    <div class="setup-note">
+      School Assistと同じGASのURLと合言葉を入れてください（School Assistの設定画面で確認できます）。
+      <label class="small">GASのURL</label>
+      <input type="text" id="cfgUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+      <label class="small">合言葉</label>
+      <input type="text" id="cfgToken" placeholder="合言葉" autocomplete="off">
+      <button class="sub-btn" id="cfgSave">保存して接続テスト</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>板書を撮る</h2>
+    <div class="row" style="margin-bottom:12px">
+      <label class="small">日付</label>
+      <input type="date" id="shootDate">
+    </div>
+    <div class="chips" id="subjectChips"></div>
+    <div class="row" style="margin-top:12px">
+      <input type="text" id="shootUnit" placeholder="単元名（任意）" style="flex:1; min-width:160px">
+    </div>
+    <textarea id="shootMemo" placeholder="発言メモ（任意）例：○○さんが「〜」と発言" style="margin-top:10px"></textarea>
+    <button class="big-btn" id="shootBtn">📷 撮影して保存</button>
+    <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none">
+  </section>
+
+  <section>
+    <div class="filters" id="filterChips"></div>
+    <div id="listArea"><div class="empty">読み込み中…</div></div>
+  </section>
+</main>
+
+<div id="viewer">
+  <div class="v-head">
+    <div class="v-title" id="vTitle"></div>
+    <button id="vClose">✕ 閉じる</button>
+  </div>
+  <div class="v-imgwrap"><img id="vImg" alt="板書写真"></div>
+  <div class="v-foot">
+    <div class="row" style="margin-bottom:10px">
+      <input type="text" id="vUnit" placeholder="単元名" style="flex:1; min-width:140px">
+    </div>
+    <textarea id="vMemo" placeholder="発言メモ"></textarea>
+    <div class="row" style="margin-top:12px">
+      <button class="sub-btn" id="vSave">メモを保存</button>
+      <button class="danger-btn" id="vDelete">この写真を削除</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+const SUBJECTS = ['国語','書写','社会','算数','理科','生活','音楽','図工','家庭','体育','道徳','学活','総合','自立','生単','外国語','その他'];
+const CFG_KEY = 'bansho_config';
+let config = loadConfig();
+let records = [];
+let selectedSubject = '';
+let filterSubject = 'すべて';
+let current = null;
+const thumbCache = {};
+
+function loadConfig() {
+  try { return JSON.parse(localStorage.getItem(CFG_KEY) || '{}'); } catch (e) { return {}; }
+}
+function saveConfig() { localStorage.setItem(CFG_KEY, JSON.stringify(config)); }
+function $(id) { return document.getElementById(id); }
+function toast(msg, ms) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => { t.style.display = 'none'; }, ms || 2600);
+}
+function todayStr() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function gasGet(params) {
+  const q = new URLSearchParams(Object.assign({ token: config.token || '' }, params));
+  const res = await fetch(config.url + '?' + q.toString());
+  return res.json();
+}
+async function gasPost(body) {
+  const res = await fetch(config.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(Object.assign({ token: config.token || '' }, body))
+  });
+  return res.json();
+}
+
+// ===== 撮影 =====
+function renderSubjectChips() {
+  $('subjectChips').innerHTML = SUBJECTS.map(s =>
+    '<button class="chip' + (s === selectedSubject ? ' on' : '') + '" data-subj="' + esc(s) + '">' + esc(s) + '</button>'
+  ).join('');
+  $('subjectChips').querySelectorAll('.chip').forEach(el => {
+    el.addEventListener('click', () => { selectedSubject = el.dataset.subj; renderSubjectChips(); });
+  });
+}
+
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const MAX = 2000;
+      let w = img.naturalWidth, h = img.naturalHeight;
+      const scale = Math.min(1, MAX / Math.max(w, h));
+      w = Math.round(w * scale); h = Math.round(h * scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+      resolve(dataUrl.split(',')[1]);
+    };
+    img.onerror = reject;
+    img.src = url;
+  });
+}
+
+async function handlePhoto(file) {
+  if (!file) return;
+  const btn = $('shootBtn');
+  btn.disabled = true;
+  btn.textContent = '保存中…';
+  try {
+    const base64 = await compressImage(file);
+    const r = await gasPost({
+      action: 'boardUpload',
+      date: $('shootDate').value || todayStr(),
+      subject: selectedSubject,
+      unit: $('shootUnit').value.trim(),
+      memo: $('shootMemo').value.trim(),
+      base64: base64
+    });
+    if (!r.ok) throw new Error(r.error || '保存に失敗しました');
+    records.unshift(r.record);
+    $('shootMemo').value = '';
+    renderList();
+    toast('保存しました（' + r.record.date + ' ' + r.record.subject + '）');
+  } catch (err) {
+    toast('保存できませんでした：' + err.message, 5000);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '📷 撮影して保存';
+  }
+}
+
+// ===== 一覧 =====
+function renderFilterChips() {
+  const subs = ['すべて'].concat(SUBJECTS.filter(s => records.some(r => r.subject === s)));
+  if (!subs.includes(filterSubject)) filterSubject = 'すべて';
+  $('filterChips').innerHTML = subs.map(s =>
+    '<button class="chip' + (s === filterSubject ? ' on' : '') + '" data-f="' + esc(s) + '">' + esc(s) + '</button>'
+  ).join('');
+  $('filterChips').querySelectorAll('.chip').forEach(el => {
+    el.addEventListener('click', () => { filterSubject = el.dataset.f; renderFilterChips(); renderList(); });
+  });
+}
+
+function renderList() {
+  renderFilterChips();
+  const area = $('listArea');
+  const list = records
+    .filter(r => filterSubject === 'すべて' || r.subject === filterSubject)
+    .slice()
+    .sort((a, b) => (b.date + b.createdAt) < (a.date + a.createdAt) ? -1 : 1);
+  if (!list.length) {
+    area.innerHTML = '<div class="empty">まだ板書写真がありません。<br>上の「撮影して保存」から撮ってみてください。</div>';
+    return;
+  }
+  let html = '';
+  let lastDate = '';
+  for (const r of list) {
+    if (r.date !== lastDate) {
+      if (lastDate) html += '</div>';
+      html += '<div class="date-head">' + esc(formatDate(r.date)) + '</div><div class="grid">';
+      lastDate = r.date;
+    }
+    html += '<div class="photo" data-id="' + esc(r.id) + '">' +
+      '<img class="thumb" data-file="' + esc(r.fileId) + '" alt="">' +
+      '<div class="meta"><span class="subj">' + esc(r.subject) + '</span>' +
+      (r.unit ? '<span class="unit">' + esc(r.unit) + '</span>' : '') +
+      (r.memo ? '<div class="memo">' + esc(r.memo) + '</div>' : '') +
+      '</div></div>';
+  }
+  html += '</div>';
+  area.innerHTML = html;
+  area.querySelectorAll('.photo').forEach(el => {
+    el.addEventListener('click', () => openViewer(el.dataset.id));
+  });
+  area.querySelectorAll('img.thumb').forEach(img => loadThumb(img));
+}
+
+function formatDate(ds) {
+  const p = String(ds).split('-').map(Number);
+  if (p.length !== 3) return ds;
+  const wd = ['日','月','火','水','木','金','土'][new Date(p[0], p[1] - 1, p[2]).getDay()];
+  return p[0] + '年' + p[1] + '月' + p[2] + '日（' + wd + '）';
+}
+
+async function fetchImage(fileId, size) {
+  const key = fileId + '|' + size;
+  if (thumbCache[key]) return thumbCache[key];
+  const r = await gasGet({ action: 'boardImage', fileId: fileId, size: size });
+  if (!r.ok) throw new Error(r.error || '画像を取得できません');
+  const url = 'data:' + (r.mime || 'image/jpeg') + ';base64,' + r.base64;
+  thumbCache[key] = url;
+  return url;
+}
+async function loadThumb(img) {
+  try { img.src = await fetchImage(img.dataset.file, 'thumb'); } catch (e) { /* 表示できなくても一覧は出す */ }
+}
+
+// ===== 拡大表示 =====
+async function openViewer(id) {
+  current = records.find(r => r.id === id);
+  if (!current) return;
+  $('vTitle').textContent = formatDate(current.date) + '　' + current.subject;
+  $('vUnit').value = current.unit || '';
+  $('vMemo').value = current.memo || '';
+  $('vImg').removeAttribute('src');
+  $('viewer').classList.add('open');
+  try {
+    $('vImg').src = await fetchImage(current.fileId, 'full');
+  } catch (err) {
+    toast('写真を表示できませんでした：' + err.message, 5000);
+  }
+}
+function closeViewer() {
+  $('viewer').classList.remove('open');
+  current = null;
+}
+
+// ===== 読み込み =====
+async function loadRecords() {
+  if (!config.url || !config.token) {
+    $('setupCard').style.display = 'block';
+    $('listArea').innerHTML = '<div class="empty">まず接続設定をしてください。</div>';
+    return;
+  }
+  $('listArea').innerHTML = '<div class="empty">読み込み中…</div>';
+  try {
+    const r = await gasGet({ action: 'boardList' });
+    if (!r.ok) throw new Error(r.error || '読み込みに失敗しました');
+    records = r.records || [];
+    renderList();
+  } catch (err) {
+    $('listArea').innerHTML = '<div class="empty">読み込めませんでした：' + esc(err.message) + '<br>設定とGASのデプロイを確認してください。</div>';
+  }
+}
+
+// ===== 初期化 =====
+$('shootDate').value = todayStr();
+renderSubjectChips();
+$('shootBtn').addEventListener('click', () => {
+  if (!config.url || !config.token) { $('setupCard').style.display = 'block'; toast('先に接続設定をしてください'); return; }
+  if (!selectedSubject) { toast('教科を選んでください'); return; }
+  $('cameraInput').click();
+});
+$('cameraInput').addEventListener('change', e => {
+  handlePhoto(e.target.files && e.target.files[0]);
+  e.target.value = '';
+});
+$('reloadBtn').addEventListener('click', loadRecords);
+$('setupBtn').addEventListener('click', () => {
+  const card = $('setupCard');
+  card.style.display = card.style.display === 'none' ? 'block' : 'none';
+  $('cfgUrl').value = config.url || '';
+  $('cfgToken').value = config.token || '';
+});
+$('cfgSave').addEventListener('click', async () => {
+  config = { url: $('cfgUrl').value.trim(), token: $('cfgToken').value.trim() };
+  saveConfig();
+  toast('接続テスト中…');
+  try {
+    const r = await gasGet({ action: 'boardList' });
+    if (!r.ok) throw new Error(r.error || '接続できません');
+    records = r.records || [];
+    $('setupCard').style.display = 'none';
+    renderList();
+    toast('接続できました');
+  } catch (err) {
+    toast('接続できませんでした：' + err.message, 5000);
+  }
+});
+$('vClose').addEventListener('click', closeViewer);
+$('vSave').addEventListener('click', async () => {
+  if (!current) return;
+  try {
+    const r = await gasPost({ action: 'boardUpdate', id: current.id, unit: $('vUnit').value.trim(), memo: $('vMemo').value.trim() });
+    if (!r.ok) throw new Error(r.error || '保存に失敗しました');
+    current.unit = r.record.unit;
+    current.memo = r.record.memo;
+    renderList();
+    toast('保存しました');
+  } catch (err) {
+    toast('保存できませんでした：' + err.message, 5000);
+  }
+});
+$('vDelete').addEventListener('click', async () => {
+  if (!current) return;
+  if (!confirm('この板書写真を削除しますか？')) return;
+  try {
+    const r = await gasPost({ action: 'boardDelete', id: current.id });
+    if (!r.ok) throw new Error(r.error || '削除に失敗しました');
+    records = records.filter(x => x.id !== current.id);
+    closeViewer();
+    renderList();
+    toast('削除しました');
+  } catch (err) {
+    toast('削除できませんでした：' + err.message, 5000);
+  }
+});
+loadRecords();
+</script>
+</body>
+</html>
