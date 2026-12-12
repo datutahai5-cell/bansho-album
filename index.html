@@ -89,6 +89,13 @@
     <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none">
   </section>
 
+  <section class="card" id="pendingCard" style="display:none">
+    <h2>未送信の板書（<span id="pendingCount">0</span>件）</h2>
+    <div class="setup-note" style="margin-bottom:10px">インターネットにつながると自動でGoogleドライブへ送ります。</div>
+    <div class="grid" id="pendingGrid"></div>
+    <button class="sub-btn" id="flushBtn" style="margin-top:12px">今すぐ送信を試す</button>
+  </section>
+
   <section>
     <div class="filters" id="filterChips"></div>
     <div id="listArea"><div class="empty">読み込み中…</div></div>
@@ -163,6 +170,93 @@ async function gasPost(body) {
   return res.json();
 }
 
+// ===== 端末内保存（オフライン対応） =====
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('bansho-album', 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('queue')) db.createObjectStore('queue', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('thumbs')) db.createObjectStore('thumbs', { keyPath: 'fileId' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function dbOp(store, mode, fn) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, mode);
+    const req = fn(tx.objectStore(store));
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+    tx.oncomplete = () => db.close();
+  });
+}
+const queueAdd = item => dbOp('queue', 'readwrite', st => st.put(item));
+const queueAll = () => dbOp('queue', 'readonly', st => st.getAll());
+const queueDelete = id => dbOp('queue', 'readwrite', st => st.delete(id));
+const thumbGet = fileId => dbOp('thumbs', 'readonly', st => st.get(fileId));
+const thumbPut = (fileId, dataUrl) => dbOp('thumbs', 'readwrite', st => st.put({ fileId: fileId, dataUrl: dataUrl }));
+
+let pending = [];
+let flushing = false;
+
+async function refreshPending() {
+  try { pending = (await queueAll()) || []; } catch (e) { pending = []; }
+  pending.sort((a, b) => a.createdAt < b.createdAt ? -1 : 1);
+  renderPending();
+}
+function renderPending() {
+  const card = $('pendingCard');
+  if (!pending.length) { card.style.display = 'none'; return; }
+  card.style.display = 'block';
+  $('pendingCount').textContent = pending.length;
+  $('pendingGrid').innerHTML = pending.map(p =>
+    '<div class="photo">' +
+    '<img class="thumb" src="data:image/jpeg;base64,' + p.base64 + '" alt="">' +
+    '<div class="meta"><span class="subj">' + esc(p.subject) + '</span>' +
+    (p.period ? '<span class="unit">' + esc(p.period) + '時間目</span>' : '') +
+    '<div class="memo">' + esc(formatDate(p.date)) + (p.memo ? '\n' + esc(p.memo) : '') + '</div>' +
+    '<button class="danger-btn" data-del="' + esc(p.id) + '" style="margin-top:8px; padding:8px 14px; font-size:14px">削除</button>' +
+    '</div></div>'
+  ).join('');
+  $('pendingGrid').querySelectorAll('[data-del]').forEach(el => {
+    el.addEventListener('click', async () => {
+      if (!confirm('この未送信の板書を削除しますか？')) return;
+      await queueDelete(el.dataset.del);
+      refreshPending();
+    });
+  });
+}
+
+async function flushQueue(showToast) {
+  if (flushing) return;
+  if (!config.url || !config.token) { if (showToast) toast('右上の「設定」から接続設定をしてください'); return; }
+  if (!pending.length) { if (showToast) toast('未送信はありません'); return; }
+  flushing = true;
+  let sent = 0;
+  try {
+    for (const item of pending.slice()) {
+      const r = await gasPost({
+        action: 'boardUpload',
+        date: item.date, subject: item.subject, period: item.period,
+        unit: item.unit, memo: item.memo, base64: item.base64
+      });
+      if (!r.ok) throw new Error(r.error || '送信に失敗しました');
+      await queueDelete(item.id);
+      records.unshift(r.record);
+      sent++;
+    }
+    if (sent) { renderList(); toast(sent + '件をGoogleドライブへ送りました'); }
+  } catch (err) {
+    if (showToast) toast('送信できませんでした（つながったら自動で送ります）', 4000);
+  } finally {
+    flushing = false;
+    refreshPending();
+  }
+}
+
 // ===== 撮影 =====
 function renderSubjectChips() {
   $('subjectChips').innerHTML = SUBJECTS.map(s =>
@@ -213,20 +307,21 @@ async function handlePhoto(file) {
   btn.textContent = '保存中…';
   try {
     const base64 = await compressImage(file);
-    const r = await gasPost({
-      action: 'boardUpload',
+    const item = {
+      id: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       date: $('shootDate').value || todayStr(),
       subject: selectedSubject,
       period: selectedPeriod,
       unit: $('shootUnit').value.trim(),
       memo: $('shootMemo').value.trim(),
-      base64: base64
-    });
-    if (!r.ok) throw new Error(r.error || '保存に失敗しました');
-    records.unshift(r.record);
+      base64: base64,
+      createdAt: new Date().toISOString()
+    };
+    await queueAdd(item);
     $('shootMemo').value = '';
-    renderList();
-    toast('保存しました（' + r.record.date + ' ' + r.record.subject + '）');
+    await refreshPending();
+    toast(navigator.onLine ? '保存しました。送信します…' : '端末に保存しました（つながったら自動で送ります）', 3500);
+    flushQueue(false);
   } catch (err) {
     toast('保存できませんでした：' + err.message, 5000);
   } finally {
@@ -292,10 +387,17 @@ function formatDate(ds) {
 async function fetchImage(fileId, size) {
   const key = fileId + '|' + size;
   if (thumbCache[key]) return thumbCache[key];
+  if (size === 'thumb') {
+    try {
+      const cached = await thumbGet(fileId);
+      if (cached && cached.dataUrl) { thumbCache[key] = cached.dataUrl; return cached.dataUrl; }
+    } catch (e) { /* キャッシュがなくても続ける */ }
+  }
   const r = await gasGet({ action: 'boardImage', fileId: fileId, size: size });
   if (!r.ok) throw new Error(r.error || '画像を取得できません');
   const url = 'data:' + (r.mime || 'image/jpeg') + ';base64,' + r.base64;
   thumbCache[key] = url;
+  if (size === 'thumb') { try { await thumbPut(fileId, url); } catch (e) {} }
   return url;
 }
 async function loadThumb(img) {
@@ -344,7 +446,6 @@ $('shootDate').value = todayStr();
 renderPeriodChips();
 renderSubjectChips();
 $('shootBtn').addEventListener('click', () => {
-  if (!config.url || !config.token) { toast('右上の「設定」から接続設定をしてください'); return; }
   if (!selectedSubject) { toast('教科を選んでください'); return; }
   $('cameraInput').click();
 });
@@ -352,7 +453,9 @@ $('cameraInput').addEventListener('change', e => {
   handlePhoto(e.target.files && e.target.files[0]);
   e.target.value = '';
 });
-$('reloadBtn').addEventListener('click', loadRecords);
+$('reloadBtn').addEventListener('click', () => { loadRecords(); flushQueue(false); });
+$('flushBtn').addEventListener('click', () => flushQueue(true));
+window.addEventListener('online', () => { toast('インターネットにつながりました'); flushQueue(false); loadRecords(); });
 $('setupBtn').addEventListener('click', () => {
   const card = $('setupCard');
   card.style.display = card.style.display === 'none' ? 'block' : 'none';
@@ -402,6 +505,7 @@ $('vDelete').addEventListener('click', async () => {
     toast('削除できませんでした：' + err.message, 5000);
   }
 });
+refreshPending().then(() => flushQueue(false));
 loadRecords();
 </script>
 </body>
