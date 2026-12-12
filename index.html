@@ -57,6 +57,10 @@
   #sheet h2 { margin: 0 0 14px; font-size: 19px; }
   #sheet .label { font-size: 14px; font-weight: 700; color: #5a6a60; margin: 16px 0 8px; }
   #sheet .label:first-of-type { margin-top: 0; }
+  .cand { display: block; width: 100%; text-align: left; background: #eef3ef; border: 1.5px solid #cfd8d1; border-radius: 12px; padding: 13px 16px; font-size: 17px; margin-bottom: 8px; cursor: pointer; }
+  .cand.on { background: #2e5e4e; color: #fff; border-color: #2e5e4e; font-weight: 700; }
+  .cand small { display: block; font-size: 14px; opacity: .75; margin-top: 2px; }
+  .cand-none { font-size: 15px; color: #7a8a7e; padding: 4px 2px 8px; }
 </style>
 </head>
 <body>
@@ -102,11 +106,10 @@
     </div>
     <div class="label">何時間目</div>
     <div class="chips" id="periodChips"></div>
-    <div class="label">教科</div>
+    <div class="label">教科（School Assistの週案から）</div>
+    <div id="candidateArea"></div>
+    <div class="label">手で選ぶ</div>
     <div class="chips" id="subjectChips"></div>
-    <div class="label">単元名・発言メモ（任意）</div>
-    <input type="text" id="shootUnit" placeholder="単元名" style="width:100%">
-    <textarea id="shootMemo" placeholder="発言メモ　例：○○さんが「〜」と発言" style="margin-top:10px"></textarea>
     <button class="big-btn" id="shootBtn">📷 カメラを起動</button>
     <button class="sub-btn" id="sheetClose" style="width:100%; margin-top:10px">閉じる</button>
     <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none">
@@ -120,14 +123,7 @@
   </div>
   <div class="v-imgwrap"><img id="vImg" alt="板書写真"></div>
   <div class="v-foot">
-    <div class="row" style="margin-bottom:10px">
-      <input type="text" id="vUnit" placeholder="単元名" style="flex:1; min-width:140px">
-    </div>
-    <textarea id="vMemo" placeholder="発言メモ"></textarea>
-    <div class="row" style="margin-top:12px">
-      <button class="sub-btn" id="vSave">メモを保存</button>
-      <button class="danger-btn" id="vDelete">この写真を削除</button>
-    </div>
+    <button class="danger-btn" id="vDelete">この写真を削除</button>
   </div>
 </div>
 
@@ -141,6 +137,8 @@ let config = loadConfig();
 let records = [];
 let selectedSubject = '';
 let selectedPeriod = '';
+let selectedUnit = '';
+let lookupCache = {};
 const PERIODS = ['1','2','3','4','5','6'];
 let filterSubject = 'すべて';
 let current = null;
@@ -274,7 +272,7 @@ function renderSubjectChips() {
     '<button class="chip' + (s === selectedSubject ? ' on' : '') + '" data-subj="' + esc(s) + '">' + esc(s) + '</button>'
   ).join('');
   $('subjectChips').querySelectorAll('.chip').forEach(el => {
-    el.addEventListener('click', () => { selectedSubject = el.dataset.subj; renderSubjectChips(); });
+    el.addEventListener('click', () => { selectedSubject = el.dataset.subj; selectedUnit = ''; renderSubjectChips(); renderCandidates(); });
   });
 }
 
@@ -285,7 +283,69 @@ function renderPeriodChips() {
   $('periodChips').querySelectorAll('.chip').forEach(el => {
     el.addEventListener('click', () => {
       selectedPeriod = selectedPeriod === el.dataset.period ? '' : el.dataset.period;
+      selectedSubject = '';
+      selectedUnit = '';
       renderPeriodChips();
+      renderSubjectChips();
+      renderCandidates();
+    });
+  });
+}
+
+// ===== School Assistの週案参照 =====
+function mondayOf(dateStr) {
+  const d = new Date(dateStr + 'T00:00:00');
+  const dow = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - dow);
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+async function fetchLookup(dateStr) {
+  const wk = mondayOf(dateStr);
+  if (lookupCache[wk]) return lookupCache[wk];
+  try {
+    const cached = JSON.parse(localStorage.getItem('bansho_lookup_' + wk) || 'null');
+    if (cached) lookupCache[wk] = cached;
+  } catch (e) {}
+  if (config.url && config.token && navigator.onLine) {
+    try {
+      const r = await gasGet({ action: 'boardLookup', date: dateStr });
+      if (r.ok) {
+        lookupCache[wk] = r.days || {};
+        try { localStorage.setItem('bansho_lookup_' + wk, JSON.stringify(lookupCache[wk])); } catch (e) {}
+      }
+    } catch (e) { /* オフライン時はキャッシュで続ける */ }
+  }
+  return lookupCache[wk] || null;
+}
+async function renderCandidates() {
+  const area = $('candidateArea');
+  const date = $('shootDate').value || todayStr();
+  if (!selectedPeriod) {
+    area.innerHTML = '<div class="cand-none">何時間目を選ぶと、その時間の教科・単元が出ます。</div>';
+    return;
+  }
+  area.innerHTML = '<div class="cand-none">週案を確認中…</div>';
+  const days = await fetchLookup(date);
+  const entries = (days && days[date] && days[date][selectedPeriod]) || [];
+  if (!entries.length) {
+    area.innerHTML = '<div class="cand-none">週案にこの時間の授業がありません。下から手で選んでください。</div>';
+    return;
+  }
+  area.innerHTML = entries.map((e, i) => {
+    const title = (e.grade ? e.grade + '　' : '') + e.subject + (e.unit ? '「' + e.unit + '」' : '');
+    const sub = e.content && e.content !== e.unit ? e.content.split('\n')[0] : '';
+    const on = e.subject === selectedSubject && (e.unit || '') === selectedUnit;
+    return '<button class="cand' + (on ? ' on' : '') + '" data-i="' + i + '">' + esc(title) +
+      (sub ? '<small>' + esc(sub) + '</small>' : '') + '</button>';
+  }).join('');
+  area.querySelectorAll('.cand').forEach(el => {
+    el.addEventListener('click', () => {
+      const e = entries[Number(el.dataset.i)];
+      selectedSubject = e.subject;
+      selectedUnit = e.unit || '';
+      renderSubjectChips();
+      renderCandidates();
     });
   });
 }
@@ -323,13 +383,12 @@ async function handlePhoto(file) {
       date: $('shootDate').value || todayStr(),
       subject: selectedSubject,
       period: selectedPeriod,
-      unit: $('shootUnit').value.trim(),
-      memo: $('shootMemo').value.trim(),
+      unit: selectedUnit,
+      memo: '',
       base64: base64,
       createdAt: new Date().toISOString()
     };
     await queueAdd(item);
-    $('shootMemo').value = '';
     closeSheet();
     await refreshPending();
     toast(navigator.onLine ? '保存しました。送信します…' : '端末に保存しました（つながったら自動で送ります）', 3500);
@@ -420,9 +479,7 @@ async function loadThumb(img) {
 async function openViewer(id) {
   current = records.find(r => r.id === id);
   if (!current) return;
-  $('vTitle').textContent = formatDate(current.date) + (current.period ? '　' + current.period + '時間目' : '') + '　' + current.subject;
-  $('vUnit').value = current.unit || '';
-  $('vMemo').value = current.memo || '';
+  $('vTitle').textContent = formatDate(current.date) + (current.period ? '　' + current.period + '時間目' : '') + '　' + current.subject + (current.unit ? '「' + current.unit + '」' : '');
   $('vImg').removeAttribute('src');
   $('viewer').classList.add('open');
   try {
@@ -457,7 +514,7 @@ async function loadRecords() {
 $('shootDate').value = todayStr();
 renderPeriodChips();
 renderSubjectChips();
-function openSheet() { $('sheetWrap').classList.add('open'); }
+function openSheet() { $('sheetWrap').classList.add('open'); renderCandidates(); }
 function closeSheet() { $('sheetWrap').classList.remove('open'); }
 $('fab').addEventListener('click', openSheet);
 $('sheetClose').addEventListener('click', closeSheet);
@@ -470,7 +527,8 @@ $('cameraInput').addEventListener('change', e => {
   handlePhoto(e.target.files && e.target.files[0]);
   e.target.value = '';
 });
-$('reloadBtn').addEventListener('click', () => { loadRecords(); flushQueue(false); });
+$('shootDate').addEventListener('change', () => { selectedSubject = ''; selectedUnit = ''; renderSubjectChips(); renderCandidates(); });
+$('reloadBtn').addEventListener('click', () => { loadRecords(); flushQueue(false); fetchLookup(todayStr()); });
 $('flushBtn').addEventListener('click', () => flushQueue(true));
 window.addEventListener('online', () => { toast('インターネットにつながりました'); flushQueue(false); loadRecords(); });
 $('setupBtn').addEventListener('click', () => {
@@ -495,19 +553,6 @@ $('cfgSave').addEventListener('click', async () => {
   }
 });
 $('vClose').addEventListener('click', closeViewer);
-$('vSave').addEventListener('click', async () => {
-  if (!current) return;
-  try {
-    const r = await gasPost({ action: 'boardUpdate', id: current.id, unit: $('vUnit').value.trim(), memo: $('vMemo').value.trim() });
-    if (!r.ok) throw new Error(r.error || '保存に失敗しました');
-    current.unit = r.record.unit;
-    current.memo = r.record.memo;
-    renderList();
-    toast('保存しました');
-  } catch (err) {
-    toast('保存できませんでした：' + err.message, 5000);
-  }
-});
 $('vDelete').addEventListener('click', async () => {
   if (!current) return;
   if (!confirm('この板書写真を削除しますか？')) return;
@@ -523,6 +568,7 @@ $('vDelete').addEventListener('click', async () => {
   }
 });
 refreshPending().then(() => flushQueue(false));
+fetchLookup(todayStr());
 loadRecords();
 </script>
 </body>
