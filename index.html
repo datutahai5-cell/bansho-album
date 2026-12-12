@@ -76,6 +76,10 @@
       <label class="small">日付</label>
       <input type="date" id="shootDate">
     </div>
+    <div class="row" style="margin-bottom:12px">
+      <label class="small">何時間目</label>
+      <div class="chips" id="periodChips"></div>
+    </div>
     <div class="chips" id="subjectChips"></div>
     <div class="row" style="margin-top:12px">
       <input type="text" id="shootUnit" placeholder="単元名（任意）" style="flex:1; min-width:160px">
@@ -118,6 +122,8 @@ const CFG_KEY = 'bansho_config';
 let config = loadConfig();
 let records = [];
 let selectedSubject = '';
+let selectedPeriod = '';
+const PERIODS = ['1','2','3','4','5','6'];
 let filterSubject = 'すべて';
 let current = null;
 const thumbCache = {};
@@ -167,6 +173,18 @@ function renderSubjectChips() {
   });
 }
 
+function renderPeriodChips() {
+  $('periodChips').innerHTML = PERIODS.map(p =>
+    '<button class="chip' + (p === selectedPeriod ? ' on' : '') + '" data-period="' + p + '">' + p + '時間目</button>'
+  ).join('');
+  $('periodChips').querySelectorAll('.chip').forEach(el => {
+    el.addEventListener('click', () => {
+      selectedPeriod = selectedPeriod === el.dataset.period ? '' : el.dataset.period;
+      renderPeriodChips();
+    });
+  });
+}
+
 function compressImage(file) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
@@ -199,6 +217,7 @@ async function handlePhoto(file) {
       action: 'boardUpload',
       date: $('shootDate').value || todayStr(),
       subject: selectedSubject,
+      period: selectedPeriod,
       unit: $('shootUnit').value.trim(),
       memo: $('shootMemo').value.trim(),
       base64: base64
@@ -250,6 +269,7 @@ function renderList() {
     html += '<div class="photo" data-id="' + esc(r.id) + '">' +
       '<img class="thumb" data-file="' + esc(r.fileId) + '" alt="">' +
       '<div class="meta"><span class="subj">' + esc(r.subject) + '</span>' +
+      (r.period ? '<span class="unit">' + esc(r.period) + '時間目</span>' : '') +
       (r.unit ? '<span class="unit">' + esc(r.unit) + '</span>' : '') +
       (r.memo ? '<div class="memo">' + esc(r.memo) + '</div>' : '') +
       '</div></div>';
@@ -286,7 +306,7 @@ async function loadThumb(img) {
 async function openViewer(id) {
   current = records.find(r => r.id === id);
   if (!current) return;
-  $('vTitle').textContent = formatDate(current.date) + '　' + current.subject;
+  $('vTitle').textContent = formatDate(current.date) + (current.period ? '　' + current.period + '時間目' : '') + '　' + current.subject;
   $('vUnit').value = current.unit || '';
   $('vMemo').value = current.memo || '';
   $('vImg').removeAttribute('src');
@@ -321,6 +341,7 @@ async function loadRecords() {
 
 // ===== 初期化 =====
 $('shootDate').value = todayStr();
+renderPeriodChips();
 renderSubjectChips();
 $('shootBtn').addEventListener('click', () => {
   if (!config.url || !config.token) { toast('右上の「設定」から接続設定をしてください'); return; }
