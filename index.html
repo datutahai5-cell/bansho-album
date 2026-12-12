@@ -259,7 +259,7 @@ async function flushQueue(showToast) {
     }
     if (sent) { renderList(); toast(sent + '件をGoogleドライブへ送りました'); }
   } catch (err) {
-    if (showToast) toast('送信できませんでした（つながったら自動で送ります）', 4000);
+    if (showToast) toast('送信できませんでした：' + err.message, 8000);
   } finally {
     flushing = false;
     refreshPending();
