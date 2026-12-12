@@ -79,6 +79,10 @@
       <label class="small">合言葉</label>
       <input type="text" id="cfgToken" placeholder="合言葉" autocomplete="off">
       <button class="sub-btn" id="cfgSave">保存して接続テスト</button>
+      <div style="margin-top:18px">
+        送信済みの写真はアプリ内には残りません（一覧表示用の小さいサムネイルだけ、最新100枚まで端末に残ります）。
+        <div style="margin-top:8px"><button class="sub-btn" id="thumbClearBtn">端末内のサムネイルを消す</button></div>
+      </div>
     </div>
   </section>
 
@@ -206,7 +210,21 @@ const queueAdd = item => dbOp('queue', 'readwrite', st => st.put(item));
 const queueAll = () => dbOp('queue', 'readonly', st => st.getAll());
 const queueDelete = id => dbOp('queue', 'readwrite', st => st.delete(id));
 const thumbGet = fileId => dbOp('thumbs', 'readonly', st => st.get(fileId));
-const thumbPut = (fileId, dataUrl) => dbOp('thumbs', 'readwrite', st => st.put({ fileId: fileId, dataUrl: dataUrl }));
+const THUMB_CACHE_MAX = 100;
+async function thumbPut(fileId, dataUrl) {
+  await dbOp('thumbs', 'readwrite', st => st.put({ fileId: fileId, dataUrl: dataUrl, ts: Date.now() }));
+  const all = (await dbOp('thumbs', 'readonly', st => st.getAll())) || [];
+  if (all.length > THUMB_CACHE_MAX) {
+    all.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    for (const old of all.slice(0, all.length - THUMB_CACHE_MAX)) {
+      await dbOp('thumbs', 'readwrite', st => st.delete(old.fileId));
+    }
+  }
+}
+async function thumbClear() {
+  await dbOp('thumbs', 'readwrite', st => st.clear());
+  Object.keys(thumbCache).forEach(k => { if (k.endsWith('|thumb')) delete thumbCache[k]; });
+}
 
 let pending = [];
 let flushing = false;
@@ -551,6 +569,11 @@ $('cfgSave').addEventListener('click', async () => {
   } catch (err) {
     toast('接続できませんでした：' + err.message, 5000);
   }
+});
+$('thumbClearBtn').addEventListener('click', async () => {
+  await thumbClear();
+  renderList();
+  toast('端末内のサムネイルを消しました');
 });
 $('vClose').addEventListener('click', closeViewer);
 $('vDelete').addEventListener('click', async () => {
