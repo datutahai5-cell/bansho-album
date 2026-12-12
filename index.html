@@ -305,8 +305,7 @@ function closeViewer() {
 // ===== 読み込み =====
 async function loadRecords() {
   if (!config.url || !config.token) {
-    $('setupCard').style.display = 'block';
-    $('listArea').innerHTML = '<div class="empty">まず接続設定をしてください。</div>';
+    $('listArea').innerHTML = '<div class="empty">右上の「設定」から接続設定をしてください。</div>';
     return;
   }
   $('listArea').innerHTML = '<div class="empty">読み込み中…</div>';
@@ -324,7 +323,7 @@ async function loadRecords() {
 $('shootDate').value = todayStr();
 renderSubjectChips();
 $('shootBtn').addEventListener('click', () => {
-  if (!config.url || !config.token) { $('setupCard').style.display = 'block'; toast('先に接続設定をしてください'); return; }
+  if (!config.url || !config.token) { toast('右上の「設定」から接続設定をしてください'); return; }
   if (!selectedSubject) { toast('教科を選んでください'); return; }
   $('cameraInput').click();
 });
