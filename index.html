@@ -89,6 +89,23 @@
     <button class="sub-btn" id="flushBtn" style="margin-top:12px">今すぐ送信を試す</button>
   </section>
 
+  <section class="card">
+    <h2>検索</h2>
+    <input type="text" id="searchWord" placeholder="キーワード（教科・単元名・日付）" style="width:100%">
+    <div class="row" style="margin-top:12px">
+      <label class="small">期間</label>
+      <input type="date" id="searchFrom">
+      <span>〜</span>
+      <input type="date" id="searchTo">
+      <button class="sub-btn" id="searchClear">クリア</button>
+    </div>
+    <div class="row" style="margin-top:10px; gap:6px">
+      <button class="chip" data-range="week">今週</button>
+      <button class="chip" data-range="month">今月</button>
+      <button class="chip" data-range="term">今学期</button>
+    </div>
+  </section>
+
   <section>
     <div class="filters" id="filterChips"></div>
     <div id="listArea"><div class="empty">読み込み中…</div></div>
@@ -416,15 +433,23 @@ function renderFilterChips() {
 function renderList() {
   renderFilterChips();
   const area = $('listArea');
+  const word = ($('searchWord').value || '').trim();
+  const from = $('searchFrom').value;
+  const to = $('searchTo').value;
   const list = records
     .filter(r => filterSubject === 'すべて' || r.subject === filterSubject)
+    .filter(r => !from || r.date >= from)
+    .filter(r => !to || r.date <= to)
+    .filter(r => !word || (r.subject + ' ' + (r.unit || '') + ' ' + r.date + ' ' + (r.period ? r.period + '時間目' : '')).includes(word))
     .slice()
     .sort((a, b) => (b.date + b.createdAt) < (a.date + a.createdAt) ? -1 : 1);
   if (!list.length) {
-    area.innerHTML = '<div class="empty">まだ板書写真がありません。<br>右下のカメラボタンから撮ってみてください。</div>';
+    area.innerHTML = '<div class="empty">' + (records.length
+      ? '条件に合う板書写真がありません。'
+      : 'まだ板書写真がありません。<br>右下のカメラボタンから撮ってみてください。') + '</div>';
     return;
   }
-  let html = '';
+  let html = '<div class="cand-none">' + list.length + '件</div>';
   let lastDate = '';
   for (const r of list) {
     if (r.date !== lastDate) {
@@ -519,6 +544,38 @@ $('shootBtn').addEventListener('click', () => {
 $('cameraInput').addEventListener('change', e => {
   handlePhoto(e.target.files && e.target.files[0]);
   e.target.value = '';
+});
+['searchWord', 'searchFrom', 'searchTo'].forEach(id => {
+  $(id).addEventListener('input', renderList);
+  $(id).addEventListener('change', renderList);
+});
+$('searchClear').addEventListener('click', () => {
+  $('searchWord').value = '';
+  $('searchFrom').value = '';
+  $('searchTo').value = '';
+  renderList();
+});
+document.querySelectorAll('[data-range]').forEach(el => {
+  el.addEventListener('click', () => {
+    const now = new Date();
+    const p = n => String(n).padStart(2, '0');
+    const fmt = d => d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+    let from, to = fmt(now);
+    if (el.dataset.range === 'week') {
+      from = mondayOf(fmt(now));
+    } else if (el.dataset.range === 'month') {
+      from = fmt(new Date(now.getFullYear(), now.getMonth(), 1));
+    } else {
+      const m = now.getMonth() + 1;
+      const termStart = m >= 4 && m <= 7 ? new Date(now.getFullYear(), 3, 1)
+        : m >= 8 ? new Date(now.getFullYear(), 7, 1)
+        : new Date(now.getFullYear(), 0, 1);
+      from = fmt(termStart);
+    }
+    $('searchFrom').value = from;
+    $('searchTo').value = to;
+    renderList();
+  });
 });
 $('shootDate').addEventListener('change', () => { selectedSubject = ''; selectedUnit = ''; renderSubjectChips(); renderCandidates(); });
 $('reloadBtn').addEventListener('click', () => { loadRecords(); flushQueue(false); fetchLookup(todayStr()); });
